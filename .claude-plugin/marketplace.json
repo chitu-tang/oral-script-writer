@@ -1,0 +1,17 @@
+{
+  "name": "oral-script-writer",
+  "owner": {
+    "name": "chitu-tang"
+  },
+  "plugins": [
+    {
+      "name": "oral-script-writer",
+      "description": "真人口播逐字稿 5 步生成与去 AI 味代码门禁管线（苏格拉底挖真事 + 联网核查 + 双关口定纲 + 原声扩写 + Python 7 道机械校验）",
+      "version": "2.0.0",
+      "source": "./",
+      "skills": [
+        "./"
+      ]
+    }
+  ]
+}
