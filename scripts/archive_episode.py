@@ -40,9 +40,32 @@ def main() -> int:
         default=repo_root / "references" / "ai-blacklist.txt",
         help="黑名单路径",
     )
+    parser.add_argument(
+        "--min-hanzi",
+        type=int,
+        default=500,
+        help="口播正文字数下限（默认 500）",
+    )
+    parser.add_argument(
+        "--max-hanzi",
+        type=int,
+        default=1100,
+        help="口播正文字数上限（默认 1100）",
+    )
+    parser.add_argument(
+        "--no-signature-check",
+        action="store_true",
+        help="关闭默认固定开场白语法检查（自定义人设时使用）",
+    )
     args = parser.parse_args()
 
-    report = audit_text(args.draft.read_text(encoding="utf-8"), args.blacklist)
+    report = audit_text(
+        args.draft.read_text(encoding="utf-8"),
+        args.blacklist,
+        min_hanzi=args.min_hanzi,
+        max_hanzi=args.max_hanzi,
+        signature_check=(not args.no_signature_check),
+    )
     if not report.passed:
         print(
             f"❌ 拒绝归档：{args.draft} 仍有 {len(report.violations)} 处门禁拦截，请先清零再归档。",

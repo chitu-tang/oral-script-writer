@@ -40,32 +40,33 @@
 
 - 现在很多人每天让知识库自己在后台收藏文章、自己进化，看着数字蹭蹭往上涨……
 - 这就好比请了个特别勤快的书童，天天替你买书、抄书、分门别类码上书架……（❌ 百字长比喻抢戏）
-+ AI 已经能让知识库，收藏文章、自己打标签、自己进化，那是 AI 干的事儿，我们人呢？（✅ 35字短反问封喉）
++ AI 已经能让知识库，收藏文章、自己打标签、自己进化，那是 AI 干的事儿，我们人呢？（✅ 一句短反问封喉）
 ```
 
 ### 2. 真实语料库回测账单（[backtest_corpus.py](scripts/backtest_corpus.py) 实跑可复现）
 
-对仓库内 **[9 篇真实定稿](drafts/)** 与 **[3 份历史未改坏初稿](tests/fixtures/)** 执行确定性回放：
+对仓库内 **[2 篇原声母本](references/asset-card.md) + [7 篇真实定稿](drafts/)（共 9 篇）** 与 **[4 份反面回归坏稿](tests/fixtures/)** 执行确定性回放：
 
 ```text
-=== [1/2] 金标真稿零误伤回放 ===
+=== [1/2] 金标真稿零误伤回放（期望 100% PASS）===
   ✅ PASS | mother-01-聊模仿游戏                      | 585字 | 最长句 28字 | 题眼:「模仿游戏」
-  ✅ PASS | mother-02-聊守规则                        | 632字 | 最长句 19字 | 题眼:「守规则」
-  ✅ PASS | 2026-11-24-目标决定了高度.md              | 980字 | 最长句 21字 | 题眼:「目标与底线」
-  ✅ PASS | 2026-11-24-看得懂的知识库.md              | 762字 | 最长句 18字 | 题眼:「看得懂的知识库」
-  ✅ PASS | 2026-11-25-为什么举报没效果.md            | 745字 | 最长句 21字 | 题眼:「举报无力」
-  ✅ PASS | 2026-11-25-字幕的重要性.md                | 722字 | 最长句 24字 | 题眼:「字幕这件小事」
-  ✅ PASS | 2026-11-25-改变的本质在改习惯.md          | 507字 | 最长句 21字 | 题眼:「改变的本质」
-  ✅ PASS | 2026-11-25-知识诅咒的含金量还在提升.md    | 827字 | 最长句 21字 | 题眼:「沟通的层级」
-  ✅ PASS | 2026-11-25-逆袭爽感与阶级跨越的幻觉.md    | 566字 | 最长句 22字 | 题眼:「爽剧的幻觉」
+  ✅ PASS | mother-02-聊守规则                       | 632字 | 最长句 19字 | 题眼:「守规则」
+  ✅ PASS | 2026-11-24-目标决定了高度.md                | 980字 | 最长句 21字 | 题眼:「目标与底线」
+  ✅ PASS | 2026-11-24-看得懂的知识库.md                | 762字 | 最长句 18字 | 题眼:「看得懂的知识库」
+  ✅ PASS | 2026-11-25-为什么举报没效果.md               | 745字 | 最长句 21字 | 题眼:「举报无力」
+  ✅ PASS | 2026-11-25-字幕的重要性.md                 | 722字 | 最长句 24字 | 题眼:「字幕这件小事」
+  ✅ PASS | 2026-11-25-改变的本质在改习惯.md              | 507字 | 最长句 21字 | 题眼:「改变的本质」
+  ✅ PASS | 2026-11-25-知识诅咒的含金量还在提升.md           | 827字 | 最长句 21字 | 题眼:「沟通的层级」
+  ✅ PASS | 2026-11-25-逆袭爽感与阶级跨越的幻觉.md           | 566字 | 最长句 22字 | 题眼:「爽剧的幻觉」
 
-=== [2/2] 真实历史未改坏初稿拦截回放 ===
-  🛡️ INTERCEPTED (5处) | bad-01-看得懂的知识库-未改初稿.md -> 琢磨了一下, 懒病, 蹭蹭往上涨, 记过一桩传闻, 把表达的底子说透了
-  🛡️ INTERCEPTED (4处) | bad-02-为什么举报没效果-问句题眼初稿.md -> 再往深走一层, 非常常见, SIGNATURE_GREETING:为什么举报没效果
+=== [2/2] 真实历史未改坏初稿拦截回放（期望 100% 拦截）===
+  🛡️ INTERCEPTED (5处) | bad-01-看得懂的知识库-未改初稿.md -> LITERAL_BLACKLIST:琢磨了一下, LITERAL_BLACKLIST:懒病, LITERAL_BLACKLIST:蹭蹭往上涨, LITERAL_BLACKLIST:记过一桩传闻, LITERAL_BLACKLIST:把表达的底子说透了
+  🛡️ INTERCEPTED (4处) | bad-02-为什么举报没效果-问句题眼初稿.md -> LITERAL_BLACKLIST:再往深走一层, LITERAL_BLACKLIST:非常常见, SIGNATURE_GREETING:为什么举报没效果, SIGNATURE_GREETING:为什么举报没效果
   🛡️ INTERCEPTED (1处) | bad-03-知识诅咒-含接不住初稿.md -> LITERAL_BLACKLIST:接不住
+  🛡️ INTERCEPTED (11处) | bad-04-结构套话与长句排版泄漏.md -> LITERAL_BLACKLIST:三个维度, REGEX_PATTERN:今天我将从三个维度, REGEX_PATTERN:：极简、丝滑、高效。, REGEX_PATTERN:（准备阶段）, REGEX_PATTERN:模型/Agent要配好, SLOT_REPEAT:—— (×2), SLOT_REPEAT:最关键的是 (×3), BREATH_LENGTH:65汉字长句, VISUAL_MARKDOWN_LEAK:### 第一部分：开场, VISUAL_MARKDOWN_LEAK:**最关键的是**, SIGNATURE_GREETING:缺少固定开场白
 
 --- 回测总账 ---
-金标真稿通过率: 9/9 (误伤 0) | 历史坏稿拦截率: 3/3 (漏检 0)
+金标真稿通过率: 9/9 (误伤 0) | 历史坏稿拦截率: 4/4 (漏检 0)
 ```
 
 ---
@@ -157,7 +158,7 @@ oral-script-writer/
 │   ├── archive_episode.py             # 定稿门禁复核与 history.md 自动归档工具
 │   └── test_ai_tone_guard.py          # 拦截器单元测试
 ├── examples/                          # 真实端到端与改稿对照标杆（gold-01 ~ gold-03）
-├── tests/fixtures/                    # 真实历史未改坏初稿回归样本（bad-01 ~ bad-03）
+├── tests/fixtures/                    # 反面回归测试样本（bad-01 ~ bad-04，覆盖全部 7 道门禁）
 ├── docs/evaluation.md                 # 维护者回归测试协议与人工五维评分尺
 └── drafts/                            # 已定稿口播逐字稿归档库
 ```
@@ -172,7 +173,7 @@ oral-script-writer/
 # 运行拦截器单元测试（5 组测试）
 python3 -m unittest discover -s scripts -p 'test_*.py' -v
 
-# 运行 9 篇真稿 + 3 份坏初稿回放对账（期望：误伤 0，漏检 0）
+# 运行 9 篇真稿 + 4 份反面坏稿回放对账（期望：误伤 0，漏检 0）
 python3 scripts/backtest_corpus.py
 ```
 
