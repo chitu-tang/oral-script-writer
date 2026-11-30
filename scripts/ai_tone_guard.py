@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Deterministic AI-tone & oral-broadcast readability guard.
+"""Deterministic AI-tone & oral-broadcast readability guard (v2.0).
 
 Scans an oral broadcast script (either raw text or the <!-- SPOKEN_START --> ...
 <!-- SPOKEN_END --> teleprompter block of a deliverable Markdown file) against:
-  1. Literal AI-slop blacklist phrases (including '——' ban)
-  2. Structural AI regex patterns ('不是X而是Y', '三个维度', '首先…其次…最后…', '()', 'A/B')
-  3. High-frequency verbal tic repetition ('repeat3:<phrase>')
+  1. Literal AI-slop & user-curated blacklist phrases
+  2. Structural AI regex patterns (0-tolerance and max-N caps)
+  3. High-frequency verbal tic repetition ('repeatN:<phrase>')
   4. Breath-unit clause length (> max_clause_hanzi without a spoken pause)
   5. Visual Markdown / stage-cue leaks inside clean teleprompter text
-  6. Hanzi count window (default 800-1300) and speaking duration estimate
+  6. Hanzi count window (default 500-1100) and speaking duration estimate
+  7. Signature opening structure ('钩子 -> 你好，朋友。今天我们来聊 XXX。',
+     with XXX locked to 2-7 chars and non-interrogative; disable via --no-signature-check)
 """
 
 from __future__ import annotations
@@ -25,9 +27,11 @@ SPOKEN_BLOCK_RE = re.compile(
     r"<!--\s*SPOKEN_START\s*-->([\s\S]*?)<!--\s*SPOKEN_END\s*-->"
 )
 HANZI_RE = re.compile(r"[\u4e00-\u9fff]")
-PAUSE_SPLIT_RE = re.compile(r"[，。！？；：…\n]+")
 REPEAT_RULE_RE = re.compile(r"^repeat(\d+):(.+)$")
 REGEX_MAX_RULE_RE = re.compile(r"^regex_max(\d+):(.+)$")
+GREETING_RE = re.compile(r"^你好，朋友。今天我们来聊(.+?)。\s*$")
+QUESTION_TOPIC_RE = re.compile(r"(为什么|怎么|如何|是不是|能不能|吗|呢|[？?])")
+TRANSITION_TICS = ("这问题就来了", "我是这样看的", "可能有人会说")
 
 
 @dataclass
@@ -48,6 +52,7 @@ class AuditReport:
     clause_count: int
     max_clause_hanzi: int
     long_clause_ratio: float
+    topic_tag: str = ""
     violations: List[Violation] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
 
@@ -56,9 +61,9 @@ def count_hanzi(text: str) -> int:
     return len(HANZI_RE.findall(text))
 
 
-def format_duration(hanzi_count: int, cpm: int = 250) -> str:
+def format_duration(hanzi_count: int, cpm: int = 215) -> str:
     if cpm <= 0:
-        cpm = 250
+        cpm = 215
     total_seconds = round(hanzi_count / cpm * 60)
     minutes, seconds = divmod(total_seconds, 60)
     return f"{minutes}分{seconds:02d}秒"
@@ -141,12 +146,15 @@ def audit_text(
     max_hanzi: int = 1100,
     max_clause_hanzi: int = 32,
     cpm: int = 215,
+    signature_check: bool = True,
+    history_path: Optional[Path] = None,
 ) -> AuditReport:
     spoken, base_line, used_markers = extract_spoken_body(raw_text)
     literals, regex_rules, repeat_rules = load_blacklist(blacklist_path)
 
     violations: List[Violation] = []
     warnings: List[str] = []
+    topic_tag = ""
 
     # Gate 1: Literal blacklist
     for phrase in literals:
@@ -161,7 +169,7 @@ def audit_text(
                     gate="LITERAL_BLACKLIST",
                     line=line_no,
                     matched=phrase,
-                    message=f"命中黑名单禁用词「{phrase}」，请删去或改写为自然大白话",
+                    message=f"命中黑名单禁用词「{phrase}」，请删去或改写为自然表达",
                     snippet=make_snippet(spoken, idx, idx + len(phrase)),
                 )
             )
@@ -198,7 +206,7 @@ def audit_text(
                     gate="SLOT_REPEAT",
                     line=line_no,
                     matched=f"{phrase} (×{count})",
-                    message=f"伪口语槽位词「{phrase}」全篇出现 {count} 次（上限 < {threshold} 次），请打散或删减",
+                    message=f"槽位词/符号「{phrase}」全篇出现 {count} 次（上限 < {threshold} 次），请打散或删减",
                     snippet=make_snippet(
                         spoken, max(0, first_idx), max(0, first_idx) + len(phrase)
                     ),
@@ -207,7 +215,6 @@ def audit_text(
 
     # Gate 4: Breath-unit clause length
     clause_lengths: List[int] = []
-    cursor = 0
     for part_match in re.finditer(r"[^，。！？；：…\n]+", spoken):
         clause_text = part_match.group(0).strip()
         cursor = part_match.start()
@@ -238,7 +245,7 @@ def audit_text(
     long_ratio = (medium_long_count / clause_count) if clause_count else 0.0
     if clause_count >= 8 and long_ratio > 0.20:
         warnings.append(
-            f"超过 24 汉字的偏长分句占比 {long_ratio:.0%}（建议 ≤ 20%），可适当增加短促判断句提升口播节奏"
+            f"超过 24 汉字的偏长分句占比 {long_ratio:.0%}（建议 ≤ 20%），可适当增加短促判断句提升节奏"
         )
 
     # Gate 5: Visual Markdown or stage-cue leaks inside pure teleprompter text
@@ -286,6 +293,84 @@ def audit_text(
             )
         )
 
+    # Gate 7: Signature greeting & topic-tag grammar lock (optional, default ON)
+    if signature_check:
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", spoken.strip()) if p.strip()]
+        if not paragraphs:
+            violations.append(
+                Violation(
+                    gate="SIGNATURE_GREETING",
+                    line=base_line,
+                    matched="(空白正文)",
+                    message="口播正文为空",
+                )
+            )
+        else:
+            greeting_idx = -1
+            greeting_match: Optional[re.Match[str]] = None
+            for idx, para in enumerate(paragraphs[:4]):
+                gm = GREETING_RE.match(para)
+                if gm:
+                    greeting_idx = idx
+                    greeting_match = gm
+                    break
+
+            if greeting_match is None:
+                violations.append(
+                    Violation(
+                        gate="SIGNATURE_GREETING",
+                        line=base_line,
+                        matched="缺少固定开场白",
+                        message="前 4 段内未找到独立成段的「你好，朋友。今天我们来聊 XXX。」（自定义人设请加 --no-signature-check）",
+                    )
+                )
+            else:
+                topic_tag = greeting_match.group(1).strip()
+                g_pos = spoken.find(paragraphs[greeting_idx])
+                g_line = offset_to_line(spoken, max(0, g_pos), base_line)
+                if greeting_idx == 0:
+                    violations.append(
+                        Violation(
+                            gate="SIGNATURE_GREETING",
+                            line=g_line,
+                            matched=paragraphs[0],
+                            message="固定开场白不能放在第一段，须先用 1–3 句钩子切入再接固定开场白",
+                        )
+                    )
+                topic_len = len(topic_tag)
+                if topic_len < 2 or topic_len > 7:
+                    violations.append(
+                        Violation(
+                            gate="SIGNATURE_GREETING",
+                            line=g_line,
+                            matched=topic_tag,
+                            message=f"开场白题眼「{topic_tag}」长度为 {topic_len} 字，须凝练为 2–7 字短词组",
+                        )
+                    )
+                if QUESTION_TOPIC_RE.search(topic_tag):
+                    violations.append(
+                        Violation(
+                            gate="SIGNATURE_GREETING",
+                            line=g_line,
+                            matched=topic_tag,
+                            message=(
+                                f"开场白题眼「{topic_tag}」含疑问句式，"
+                                "请提炼为名词或动宾短语（如将“为什么举报没效果”改为“举报无力”）"
+                            ),
+                        )
+                    )
+
+    # Advisory check: stock transition tic stacking
+    present_tics = [t for t in TRANSITION_TICS if t in spoken]
+    if len(present_tics) >= 2:
+        warnings.append(
+            f"单篇同时使用了多处固定转折口头禅（{' / '.join(present_tics)}），请注意避免跨篇模板复读"
+        )
+    if history_path and history_path.exists() and topic_tag:
+        hist_text = history_path.read_text(encoding="utf-8")
+        if f"（聊{topic_tag}）" in hist_text or f"| {topic_tag} |" in hist_text:
+            warnings.append(f"题眼「{topic_tag}」已在 history.md 台账中出现过，请确认是否为同篇重检或撞题")
+
     return AuditReport(
         passed=(len(violations) == 0),
         extracted_from_markers=used_markers,
@@ -294,6 +379,7 @@ def audit_text(
         clause_count=clause_count,
         max_clause_hanzi=max_obs_clause,
         long_clause_ratio=round(long_ratio, 4),
+        topic_tag=topic_tag,
         violations=violations,
         warnings=warnings,
     )
@@ -304,7 +390,7 @@ def build_parser() -> argparse.ArgumentParser:
         Path(__file__).resolve().parent.parent / "references" / "ai-blacklist.txt"
     )
     parser = argparse.ArgumentParser(
-        description="口播稿 AI 腔黑名单与气口可读性机械校验器"
+        description="口播稿 AI 腔黑名单、气口句长与开场题眼机械校验器 (v2.0)"
     )
     parser.add_argument(
         "--draft",
@@ -317,6 +403,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=default_blacklist,
         help="黑名单规则文件路径（默认读取 references/ai-blacklist.txt）",
+    )
+    parser.add_argument(
+        "--history",
+        type=Path,
+        default=None,
+        help="可选：history.md 台账路径，用于撞题提醒",
     )
     parser.add_argument(
         "--min-hanzi",
@@ -340,7 +432,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--cpm",
         type=int,
         default=215,
-        help="预估口播语速（汉字/分钟，默认 215 隔壁桌从容语速）",
+        help="预估口播语速（汉字/分钟，默认 215 从容语速）",
+    )
+    parser.add_argument(
+        "--no-signature-check",
+        action="store_true",
+        help="关闭「你好，朋友。今天我们来聊 XXX。」专属开场结构检查（自定义其他人设时使用）",
     )
     parser.add_argument(
         "--json",
@@ -353,15 +450,16 @@ def build_parser() -> argparse.ArgumentParser:
 def print_human_report(report: AuditReport, draft_path: Path) -> None:
     status = "✅ PASS (0 拦截)" if report.passed else f"❌ FAIL ({len(report.violations)} 处拦截)"
     mode = "SPOKEN_START..END 提词器区块" if report.extracted_from_markers else "全文模式"
+    topic_info = f" | 题眼: 「{report.topic_tag}」" if report.topic_tag else ""
     print(f"[ai_tone_guard] {status} | 文件: {draft_path}")
     print(
-        f"  范围: {mode} | 汉字数: {report.hanzi_count} 字 | "
+        f"  范围: {mode}{topic_info} | 汉字数: {report.hanzi_count} 字 | "
         f"预估时长: {report.estimated_duration} | "
         f"分句数: {report.clause_count} | 最长单句: {report.max_clause_hanzi} 字"
     )
     if report.warnings:
         for w in report.warnings:
-            print(f"  ⚠️ 节奏提示: {w}")
+            print(f"  ⚠️ 审校提示: {w}")
     if report.violations:
         print("\n违规明细（请逐条改写后重跑校验）：")
         for idx, v in enumerate(report.violations, 1):
@@ -389,6 +487,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         max_hanzi=args.max_hanzi,
         max_clause_hanzi=args.max_clause_hanzi,
         cpm=args.cpm,
+        signature_check=(not args.no_signature_check),
+        history_path=args.history,
     )
 
     if args.json:

@@ -113,6 +113,29 @@ class TestAiToneGuard(unittest.TestCase):
             self.assertTrue(report.passed, msg=f"{fname} failed: {report.violations}")
             self.assertLessEqual(report.max_clause_hanzi, 32)
 
+    def test_signature_greeting_catches_question_topic_and_first_para(self) -> None:
+        question_topic = (
+            "<!-- SPOKEN_START -->\n"
+            "前两天，我举报了别人。\n\n"
+            "你好，朋友。今天我们来聊为什么举报没效果。\n\n"
+            "事情是这样的。\n"
+            "<!-- SPOKEN_END -->"
+        )
+        rep1 = audit_text(question_topic, BLACKLIST_PATH, min_hanzi=0, max_hanzi=0)
+        self.assertFalse(rep1.passed)
+        gates1 = {v.gate for v in rep1.violations}
+        self.assertIn("SIGNATURE_GREETING", gates1)
+
+        # Custom profile can opt out cleanly via signature_check=False
+        rep_optout = audit_text(
+            "<!-- SPOKEN_START -->\n今天直接聊点实在的。\n<!-- SPOKEN_END -->",
+            BLACKLIST_PATH,
+            min_hanzi=0,
+            max_hanzi=0,
+            signature_check=False,
+        )
+        self.assertTrue(rep_optout.passed)
+
 
 if __name__ == "__main__":
     unittest.main()
